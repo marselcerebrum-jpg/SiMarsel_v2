@@ -97,9 +97,9 @@ async function tasklistPage(routes, sessionUser = PIC, apiReady = 'false') {
     await page.evaluate();
 
     // Alpine merges nested x-data scopes: the detail panel reads and calls the Tasklist parent.
-    const instance = (factory, parent = null) => {
+    const instance = (factory, parent = null, options) => {
         const object = Object.create(parent);
-        Object.defineProperties(object, Object.getOwnPropertyDescriptors(factory()));
+        Object.defineProperties(object, Object.getOwnPropertyDescriptors(factory(options)));
         object.$nextTick = (callback) => callback?.();
         object.$watch = () => {};
         object.$refs = {};
@@ -115,9 +115,16 @@ async function tasklistPage(routes, sessionUser = PIC, apiReady = 'false') {
         });
     };
     const board = instance(components.tasklist);
-    const detail = () => instance(components.taskDetail, board);
+    const detail = (options) => instance(components.taskDetail, board, options);
 
-    return { board, detail, requests, toasts, alerts, instance: (name) => instance(components[name], board) };
+    return {
+        board,
+        detail,
+        requests,
+        toasts,
+        alerts,
+        instance: (name) => instance(components[name], board),
+    };
 }
 
 const task = (overrides = {}) => ({
@@ -2157,6 +2164,36 @@ test('With the default config, the PIC sends a file and a link as evidence and t
     await reopened.open(7);
     assert.deepEqual([...reopened.evidences].map((item) => item.file_name ?? item.url), ['https://drive.example.com/banner', 'desain-final.pdf']);
     assert.equal(reopened.evidences[1].file_url, '/api/tasks/7/evidences/1/download');
+});
+
+test('Evidence form matches backend file types and size config, and an active PIC can submit in Back Log', async () => {
+    const { board, detail: createDetail, requests } = await tasklistPage({
+        'GET /api/tasks': () => ({ json: { data: [task({ status: 'backlog' })], meta: { status_counts: {} } } }),
+        'GET /api/tasks/7': () => ({ json: { data: task({ status: 'backlog', evidence: [] }) } }),
+        'GET /api/tasks/7/activities': () => ({ json: { data: [] } }),
+    });
+    await board.load();
+    board.detailId = 7;
+    const panel = createDetail({ evidenceMaxKilobytes: 512 });
+    await panel.open(7);
+
+    assert.equal(panel.canSubmitEvidence, true);
+    assert.equal(panel.evidenceAccept, '.pdf,.doc,.docx,.jpg,.jpeg,.png');
+    assert.equal(panel.evidenceHint, 'PDF, DOC, DOCX, JPG, JPEG, PNG · maks. 512 KB');
+
+    panel.evidenceForm = { type: 'file', file: { name: 'gambar.webp', size: 1024 }, url: '', note: '' };
+    assert.equal(panel.validateEvidence(), false, 'formats not accepted by the server are rejected before submit');
+    assert.match(panel.evidenceErrors.file, /Format \.webp tidak diperbolehkan/);
+
+    panel.evidenceForm = { type: 'file', file: { name: 'laporan.pdf', size: 512 * 1024 }, url: '', note: '' };
+    assert.equal(panel.validateEvidence(), true, 'the configured maximum size is inclusive');
+    panel.evidenceForm.file.size += 1;
+    assert.equal(panel.validateEvidence(), false);
+    assert.equal(panel.evidenceErrors.file, 'Ukuran file maksimal 512 KB.');
+
+    panel.task = { ...panel.task, status: 'on_review' };
+    assert.equal(panel.canSubmitEvidence, false, 'reviewing tasks cannot receive evidence through the form');
+    assert.equal(requests.filter(({ method }) => method === 'POST').length, 0);
 });
 
 test('Evidence uploaded but the next detail request fails: the history shows a clear message and Coba lagi brings the activity back', async () => {
