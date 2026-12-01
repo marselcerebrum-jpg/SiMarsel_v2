@@ -10,7 +10,7 @@
     $empty = 'italic text-muted';
 @endphp
 
-<div x-data="taskDetail" x-show="detailId !== null" x-cloak class="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="task-detail-title" @keydown.escape.window="detailId !== null && closeTask()">
+<div x-data="taskDetail({ evidenceMaxKilobytes: @js((int) config('tasklist.evidence.max_kilobytes')) })" x-show="detailId !== null" x-cloak class="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="task-detail-title" @keydown.escape.window="detailId !== null && closeTask()">
     <div x-show="detailId !== null" x-transition.opacity class="absolute inset-0 bg-slate-900/50" @click="closeTask()"></div>
 
     <aside x-show="detailId !== null" x-transition:enter="transition duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
@@ -303,7 +303,12 @@
                             <ul x-show="evidenceState === 'ready' && evidences.length" class="flex flex-col gap-2">
                                 <template x-for="evidence in evidences" :key="evidence.id">
                                     <li class="flex items-start gap-3 rounded-lg border border-line p-3">
-                                        <span class="mt-0.5 text-label">
+                                        <a x-show="evidence.preview_url" x-cloak :href="evidence.preview_url" target="_blank" rel="noopener noreferrer"
+                                            class="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-primary" :aria-label="`Pratinjau ${evidence.file_name ?? 'gambar evidence'}`">
+                                            <img :src="evidence.preview_url" :alt="`Pratinjau ${evidence.file_name ?? 'gambar evidence'}`" loading="lazy"
+                                                class="size-16 rounded-md border border-line object-cover">
+                                        </a>
+                                        <span x-show="!evidence.preview_url" class="mt-0.5 shrink-0 text-label">
                                             <x-icon name="link" class="size-4" x-show="evidence.url" />
                                             <x-icon name="file" class="size-4" x-show="!evidence.url" />
                                         </span>

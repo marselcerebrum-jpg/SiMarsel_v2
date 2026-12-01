@@ -167,8 +167,8 @@ const emptyPeriodFilter = () => ({
     endDate: '',
 });
 
-const EVIDENCE_MAX_MB = 10;
-const EVIDENCE_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'zip'];
+const EVIDENCE_MAX_KB = 10240;
+const EVIDENCE_EXTENSIONS = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'];
 
 const conflictMessage = 'Tugas ini sudah diperbarui oleh pengguna lain. Data terbaru dimuat ulang, silakan periksa kembali.';
 
@@ -981,13 +981,16 @@ Alpine.data('taskCreateForm', () => ({
 /**
  * Panel detail tugas (TASK-03 s.d. TASK-08): informasi, edit, PIC, status, evidence, review, histori.
  */
-Alpine.data('taskDetail', () => ({
+Alpine.data('taskDetail', (options = {}) => ({
     task: null,
     state: 'idle',
     message: '',
 
     evidences: [],
     evidenceState: 'idle',
+    evidenceMaxKilobytes: Number.isInteger(options.evidenceMaxKilobytes) && options.evidenceMaxKilobytes > 0
+        ? options.evidenceMaxKilobytes
+        : EVIDENCE_MAX_KB,
     activities: [],
     activityState: 'idle',
     activityError: '',
@@ -1360,7 +1363,7 @@ Alpine.data('taskDetail', () => ({
     },
 
     get canSubmitEvidence() {
-        return this.isPicOfTask && ['todo', 'in_progress'].includes(this.task?.status);
+        return this.isPicOfTask && ['backlog', 'todo', 'in_progress'].includes(this.task?.status);
     },
 
     // --- Edit informasi utama (TASK-03 C) -----------------------------------------------------
@@ -1646,7 +1649,16 @@ Alpine.data('taskDetail', () => ({
     // --- Evidence (TASK-06) ---------------------------------------------------------------------
 
     evidenceAccept: EVIDENCE_EXTENSIONS.map((extension) => `.${extension}`).join(','),
-    evidenceHint: `${EVIDENCE_EXTENSIONS.join(', ').toUpperCase()} · maks. ${EVIDENCE_MAX_MB} MB`,
+
+    get evidenceMaxSizeLabel() {
+        return this.evidenceMaxKilobytes % 1024 === 0
+            ? `${this.evidenceMaxKilobytes / 1024} MB`
+            : `${this.evidenceMaxKilobytes} KB`;
+    },
+
+    get evidenceHint() {
+        return `${EVIDENCE_EXTENSIONS.join(', ').toUpperCase()} · maks. ${this.evidenceMaxSizeLabel}`;
+    },
 
     pickEvidence(event) {
         this.evidenceForm.file = event.target.files[0] ?? null;
@@ -1661,7 +1673,7 @@ Alpine.data('taskDetail', () => ({
             const extension = file?.name.split('.').pop()?.toLowerCase();
             if (!file) errors.file = 'Pilih file evidence.';
             else if (!EVIDENCE_EXTENSIONS.includes(extension)) errors.file = `Format .${extension} tidak diperbolehkan.`;
-            else if (file.size > EVIDENCE_MAX_MB * 1024 * 1024) errors.file = `Ukuran file maksimal ${EVIDENCE_MAX_MB} MB.`;
+            else if (file.size > this.evidenceMaxKilobytes * 1024) errors.file = `Ukuran file maksimal ${this.evidenceMaxSizeLabel}.`;
         } else if (!isValidUrl(url.trim())) {
             errors.url = 'Masukkan tautan lengkap yang valid, diawali http:// atau https://.';
         }
