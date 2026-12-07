@@ -445,33 +445,20 @@ class CreativeDeskDashboardEditorContributionTest extends TestCase
 
     public function test_reports_missing_history_missing_completion_timestamp_and_invalid_event_account_without_assumptions(): void
     {
-        // Add an Upload semantic status option (matching updated master status semantics) to ensure forward compatibility.
-        DB::table('options')->insert([
-            'id' => 'creative:6',
-            'key' => 'creative',
-            'label' => 'Upload',
-            'semantic' => 'Upload',
-            'sort' => 5,
-            'archived' => false,
-            'category' => 'Upload',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
         // 1. Content with current editor & creative_done_at, but ZERO assignment history in events.
         $this->insertContent([
             'title' => 'Konten Tanpa Histori Assignment',
             'created_date' => '2026-12-03',
-            'creative_status' => 'creative:2',
+            'creative_status' => 'creative:6',
             'editor_account_id' => $this->crtEditor->id,
             'creative_done_at' => '2026-12-04 12:00:00',
         ]);
 
-        // 2. Content marked Done without creative_done_at (assigned via valid event).
+        // 2. Content marked Tayang without creative_done_at (assigned via valid event).
         $doneNoTimestamp = $this->insertContent([
-            'title' => 'Konten Done Tanpa Timestamp',
+            'title' => 'Konten Tayang Tanpa Timestamp',
             'created_date' => '2026-12-03',
-            'creative_status' => 'creative:2',
+            'creative_status' => 'creative:7',
             'editor_account_id' => $this->mktEditor->id,
             'creative_done_at' => null,
         ]);
