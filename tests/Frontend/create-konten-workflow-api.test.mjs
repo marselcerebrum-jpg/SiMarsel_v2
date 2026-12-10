@@ -77,6 +77,7 @@ async function loadCreateKontenModule(fetchImpl) {
 }
 
 const SARI = { id: 201, fullname: 'Sari Creative', username: 'sari', is_active: true, division_id: 1, division: { id: 1, name: 'Creative' } };
+const DIMAS = { id: 202, fullname: 'Dimas Creative', username: 'dimas', is_active: true, division_id: 1, division: { id: 1, name: 'Creative' } };
 const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
 
 // Fake backend: keeps one content record and answers like ContentWorkflowResource.
@@ -92,7 +93,7 @@ function createFakeBackend() {
         state.reqs.push({ url, method: options.method ?? 'GET', body });
         if (url === '/api/creative-desk/pic-candidates') {
             if (state.candidateMode === 'error') return json(500, { message: 'Server error' });
-            return json(200, { data: state.candidateMode === 'empty' ? [] : [SARI] });
+            return json(200, { data: state.candidateMode === 'empty' ? [] : [SARI, DIMAS] });
         }
         if (options.method === 'PATCH' && state.failWith) {
             return json(state.failWith.status, state.failWith.body);
@@ -101,7 +102,7 @@ function createFakeBackend() {
         if (url.endsWith('/pic')) {
             r.pic_account_id = body.pic_account_id;
             r.pic_division_id = body.pic_division_id;
-            r.pic = body.pic_account_id ? SARI : null;
+            r.pic = [SARI, DIMAS].find((c) => c.id === body.pic_account_id) ?? null;
         } else if (url.endsWith('/talent')) {
             r.talent_name = body.talent_name;
         } else if (url.endsWith('/talent-status')) {
@@ -155,30 +156,33 @@ test('PATCH helpers send the SAV-55 endpoints and payloads', async () => {
     assert.equal(calls[0].options.method, 'PATCH');
     assert.deepEqual(JSON.parse(calls[0].options.body), { pic_division_id: 2, pic_account_id: 12 });
 
-    await updateContentEditor(7, { accountId: null });
-    assert.equal(calls[1].options.body, '{"pic_division_id":null,"pic_account_id":null}');
+    // PIC Produksi is mandatory: clearing it is rejected before any request is made.
+    const callsBefore = calls.length;
+    await assert.rejects(() => updateContentEditor(7, { accountId: null }), TypeError);
+    await assert.rejects(() => updateContentEditor(7, { accountId: 12, divisionId: null }), TypeError);
+    assert.equal(calls.length, callsBefore);
 
     await updateContentTalent(7, 'talentName:2');
-    assert.equal(calls[2].url, '/api/creative-desk/contents/7/talent');
-    assert.deepEqual(JSON.parse(calls[2].options.body), { talent_name: 'talentName:2' });
+    assert.equal(calls[1].url, '/api/creative-desk/contents/7/talent');
+    assert.deepEqual(JSON.parse(calls[1].options.body), { talent_name: 'talentName:2' });
 
     await updateContentResultLink(7, '  https://drive.google.com/file/d/ok/view  ');
-    assert.equal(calls[3].url, '/api/creative-desk/contents/7/result-link');
-    assert.deepEqual(JSON.parse(calls[3].options.body), { link: 'https://drive.google.com/file/d/ok/view' });
+    assert.equal(calls[2].url, '/api/creative-desk/contents/7/result-link');
+    assert.deepEqual(JSON.parse(calls[2].options.body), { link: 'https://drive.google.com/file/d/ok/view' });
 
     await updateContentCreativeStatus(7, { status: 'creative:3', publishedDate: '2026-12-01' });
-    assert.equal(calls[4].url, '/api/creative-desk/contents/7/creative-status');
-    assert.deepEqual(JSON.parse(calls[4].options.body), { creative_status: 'creative:3' }, 'non-Posted must not send published_date');
+    assert.equal(calls[3].url, '/api/creative-desk/contents/7/creative-status');
+    assert.deepEqual(JSON.parse(calls[3].options.body), { creative_status: 'creative:3' }, 'non-Posted must not send published_date');
 
     await updateContentCreativeStatus(7, { status: 'creative:7', publishedDate: '2026-12-01' });
-    assert.deepEqual(JSON.parse(calls[5].options.body), { creative_status: 'creative:7', published_date: '2026-12-01' });
+    assert.deepEqual(JSON.parse(calls[4].options.body), { creative_status: 'creative:7', published_date: '2026-12-01' });
 
     await updateContentTalentStatus(7, 'talent:2');
-    assert.equal(calls[6].url, '/api/creative-desk/contents/7/talent-status');
-    assert.deepEqual(JSON.parse(calls[6].options.body), { talent_status: 'talent:2' });
+    assert.equal(calls[5].url, '/api/creative-desk/contents/7/talent-status');
+    assert.deepEqual(JSON.parse(calls[5].options.body), { talent_status: 'talent:2' });
 
     await updateContentTalentStatus(7, '');
-    assert.equal(calls[7].options.body, '{"talent_status":null}');
+    assert.equal(calls[6].options.body, '{"talent_status":null}');
 });
 
 test('mergeWorkflowState maps pic, talent status, published info, and backend histories without touching deadline history', () => {
@@ -297,7 +301,7 @@ test('createKonten: fixture guards, candidate states, and backend PIC/talent/lin
     assert.equal(state.reqs.length, 0);
 
     await vmState.loadEditorCandidates();
-    assert.equal(vmState.editorCandidates.length, 1);
+    assert.equal(vmState.editorCandidates.length, 2);
     state.candidateMode = 'empty';
     await vmState.loadEditorCandidates();
     assert.equal(vmState.editorCandidates.length, 0);
@@ -317,9 +321,11 @@ test('createKonten: fixture guards, candidate states, and backend PIC/talent/lin
     assert.equal(vmState.selectedContent.editor_account_id, 201);
     assert.equal(vmState.editorObj(201).division_name, 'Creative');
 
+    // Clearing the PIC is not allowed: no request is sent and the assignment stays.
+    const requestsBefore = state.reqs.length;
     await vmState.assignEditor(null);
-    assert.deepEqual(state.reqs.at(-1).body, { pic_division_id: null, pic_account_id: null });
-    assert.equal(vmState.selectedContent.editor_account_id, null);
+    assert.equal(state.reqs.length, requestsBefore);
+    assert.equal(vmState.selectedContent.editor_account_id, 201);
 
     await vmState.updateTalent('talentName:2', vmState.selectedContent.talent_status);
     assert.equal(vmState.selectedContent.talent_name, 'talentName:2');
@@ -399,7 +405,7 @@ test('createKonten edit form: leaving Posted is saved before the PIC change; ent
 
     // Revision -> Posted with a PIC change: PIC first, then Posted with its date.
     vmState.openEdit(vmState.contents[0]);
-    vmState.selectFormField('editor_account_id', null);
+    vmState.selectFormField('editor_account_id', 202);
     vmState.selectFormField('creative_status', 'creative:7');
     assert.equal(vmState.formNeedsPublishedDate, true);
     vmState.openPublishedDatePicker();

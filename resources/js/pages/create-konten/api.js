@@ -209,7 +209,11 @@ export async function fetchContentWorkflow(contentId) {
 }
 
 export async function updateContentEditor(contentId, { accountId = null, divisionId = null } = {}) {
-    // Backend requires both keys on every request; an unassigned PIC sends explicit nulls.
+    // PIC Produksi is mandatory: a content can be reassigned to another PIC but never left without one.
+    if (accountId === null || accountId === undefined || divisionId === null || divisionId === undefined) {
+        throw new TypeError('PIC Produksi dan divisinya wajib dipilih.');
+    }
+    // Backend requires both keys on every request.
     const response = await http(`${BASE}/${encodeURIComponent(contentId)}/pic`, {
         method: 'PATCH',
         body: {

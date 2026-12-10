@@ -539,6 +539,10 @@ export function createKonten() {
         },
 
         async assignEditor(editorId) {
+            // PIC Produksi is mandatory: the PIC can be replaced but not cleared.
+            if (editorId === null || editorId === undefined || editorId === '') {
+                return;
+            }
             if (!this.selectedContent || this.selectedContent.archived || this.workflowState === 'saving') {
                 return;
             }
@@ -549,16 +553,14 @@ export function createKonten() {
                 return;
             }
             const targetId = this.selectedId;
-            const accountId = editorId === null ? null : Number(editorId);
+            const accountId = Number(editorId);
             const candidate = this.editorCandidates.find((ed) => ed.id === accountId);
             await this.runWorkflowMutation(
                 targetId,
                 () => updateContentEditor(targetId, { accountId, divisionId: candidate?.division_id ?? null }),
                 {
                     title: 'PIC Produksi diperbarui',
-                    text: (data) => (accountId === null
-                        ? 'Penugasan PIC Produksi dikosongkan.'
-                        : `Konten ditugaskan ke ${data?.pic?.fullname ?? candidate?.fullname ?? 'PIC terpilih'}.`),
+                    text: (data) => `Konten ditugaskan ke ${data?.pic?.fullname ?? candidate?.fullname ?? 'PIC terpilih'}.`,
                     fallback: 'Gagal memperbarui penugasan PIC Produksi.',
                 },
             );
@@ -1140,7 +1142,7 @@ export function createKonten() {
                 if (this.isBackendContent(previous)) {
                     const isVideo = this.form.type === 'Video';
                     const nextPicId = this.form.editor_account_id ?? null;
-                    const picChanged = nextPicId !== (previous.editor_account_id ?? null);
+                    const picChanged = nextPicId !== null && nextPicId !== (previous.editor_account_id ?? null);
                     const nextTalent = isVideo ? (this.form.talent_name || null) : null;
                     const talentChanged = isVideo && nextTalent !== (previous.talent_name || null);
                     const nextTalentStatus = isVideo ? (this.form.talent_status || null) : null;
@@ -1166,7 +1168,7 @@ export function createKonten() {
                             workflowData = await statusRequest();
                         }
                         if (picChanged) {
-                            const divisionId = nextPicId === null ? null : (this.editorObj(nextPicId)?.division_id ?? null);
+                            const divisionId = this.editorObj(nextPicId)?.division_id ?? null;
                             workflowData = await updateContentEditor(previous.id, { accountId: nextPicId, divisionId });
                         }
                         if (talentChanged) {
