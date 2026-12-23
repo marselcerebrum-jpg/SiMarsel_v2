@@ -17,7 +17,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 /** PIC assignments live exclusively in task_assignments. */
 #[Fillable([
     'title', 'description', 'category_id', 'division_id', 'platform_id', 'creator_id', 'priority', 'status',
-    'start_date', 'deadline', 'requires_review', 'evidence_required', 'completed_at', 'deleted_by',
+    'start_date', 'deadline', 'requires_review', 'evidence_required', 'completed_at', 'archived_at', 'archived_by',
+    'deleted_by',
 ])]
 class Task extends Model
 {
@@ -55,6 +56,7 @@ class Task extends Model
             'requires_review' => 'boolean',
             'evidence_required' => 'boolean',
             'completed_at' => 'datetime',
+            'archived_at' => 'datetime',
             'version' => 'integer',
         ];
     }
@@ -398,12 +400,60 @@ class Task extends Model
     }
 
     /**
-     * Whether the account may delete the task right now: it manages the task with task.delete, and the task is not
-     * Done (a finished task stays as the record of the work).
+     * Tasks that are not archived: what the Board and the active lists show.
+     */
+    public function scopeActive(Builder $query): void
+    {
+        $query->whereNull('tasks.archived_at');
+    }
+
+    /**
+     * Archived tasks, which only the Archive list shows.
+     */
+    public function scopeArchived(Builder $query): void
+    {
+        $query->whereNotNull('tasks.archived_at');
+    }
+
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
+    }
+
+    /**
+     * Whether the account may delete the task right now: it manages the task with task.delete. A Done task, archived
+     * or not, may be deleted too, but only with a reason (checked by DeleteTaskRequest).
      */
     public function deletableBy(Account $account): bool
     {
-        return $this->status !== TaskStatus::Done && $this->managedBy($account, Permission::TASK_DELETE);
+        return $this->managedBy($account, Permission::TASK_DELETE);
+    }
+
+    /**
+     * Whether the account may reopen the task: it is Done and the account manages it. Admin, Managers, and the
+     * division's Supervisor only; Staff and Freelance never, not even as its PIC.
+     */
+    public function reopenableBy(Account $account): bool
+    {
+        return $this->status === TaskStatus::Done && $this->managedBy($account, Permission::TASK_UPDATE);
+    }
+
+    /**
+     * Whether the account may archive the task: it is Done, not archived yet, and the account manages it.
+     */
+    public function archivableBy(Account $account): bool
+    {
+        return $this->status === TaskStatus::Done
+            && ! $this->isArchived()
+            && $this->managedBy($account, Permission::TASK_UPDATE);
+    }
+
+    /**
+     * Whether the account may bring the task back from the archive.
+     */
+    public function unarchivableBy(Account $account): bool
+    {
+        return $this->isArchived() && $this->managedBy($account, Permission::TASK_UPDATE);
     }
 
     /**
